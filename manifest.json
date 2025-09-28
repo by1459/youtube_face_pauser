@@ -3,10 +3,19 @@
     "name": "Face-Controlled Youtube Pauser",
     "description": "Pauses Youtube videos when you look away from the screen.",
     "version": "1.0",
+    "web_accessible_resources": [
+        {
+            "resources": ["models/*"],
+            "matches": ["https://www.youtube.com/*"]
+        }
+    ],
     "content_scripts": [
         {
             "matches": ["https://www.youtube.com/watch*"],
-            "js": ["content.js"]
+            "js": [
+                "face-api.min.js",
+                "content.js"
+            ]
         }
     ]
 }

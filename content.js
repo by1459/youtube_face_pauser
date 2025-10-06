@@ -4,7 +4,7 @@ async function loadModels() {
     await faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL);
     console.log("Models loaded successfully.");
   } catch (error) {
-    console.error("Error loading models:", error);
+    console.error("Error loading models:", error);` `
   }
 }
 

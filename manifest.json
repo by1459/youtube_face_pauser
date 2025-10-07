@@ -6,6 +6,9 @@
     "action": {
         "default_popup": "popup.html"
     },
+    "permissions": [
+        "storage"
+    ],
     "web_accessible_resources": [
         {
             "resources": ["models/*"],

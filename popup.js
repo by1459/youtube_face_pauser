@@ -1,20 +1,32 @@
-document.addEventListener('DOMContentLoaded', function () {
-  const slider = document.getElementById('rewind');
-  const display = document.getElementById('rewindValue');
+const slider = document.getElementById('rewind');
+const display = document.getElementById('rewindValue');
 
-  if (!slider || !display) return;
-  display.textContent = Math.abs(slider.value);
-  slider.addEventListener('input', function () {
-    display.textContent = Math.abs(slider.value);
+const enable = document.getElementById('enable');
+const enableValue = document.getElementById('enableValue');
+
+document.addEventListener('DOMContentLoaded', function () {
+
+  chrome.storage.sync.get(['rewindValue'], (result) => {
+    if (result.rewindValue) {
+      slider.value = result.rewindValue;
+      display.textContent = Math.abs(slider.value);
+    }
   });
 
-  const enable = document.getElementById('enable');
-  const enableValue = document.getElementById('enableValue');
-  if (enable && enableValue) {
-    enableValue.textContent = enable.checked ? 'Enabled' : 'Disabled';
-    enable.addEventListener('change', function () {
-      enableValue.textContent = enable.checked ? 'Enabled' : 'Disabled';
-    });
-  }
+  chrome.storage.sync.get(['enableValue'], (result) => {
+    if (result.enableValue) {
+      enableValue.textContent = result.enableValue ? 'Enabled' : 'Disabled';
+      enable.checked = result.enableValue;
+    }
+  });
+});
 
+slider.addEventListener('input', function () {
+  display.textContent = Math.abs(slider.value);
+  chrome.storage.sync.set({rewindValue: slider.value});
+});
+
+enable.addEventListener('change', function () {
+  enableValue.textContent = enable.checked ? 'Enabled' : 'Disabled';
+  chrome.storage.sync.set({enableValue: enable.checked});
 });

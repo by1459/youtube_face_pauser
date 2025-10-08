@@ -1,3 +1,6 @@
+let missCount = 0;
+const MISS_THRESHOLD = 2;
+
 async function loadModels() {
   const MODEL_URL = chrome.runtime.getURL('models');
   try {
@@ -25,15 +28,34 @@ async function getVideoMedia() {
     }
 }
 
+function getStorage(keys) {
+  return new Promise((resolve, reject) => {
+    chrome.storage.sync.get(keys, (items) => {
+      if (chrome.runtime.lastError) return reject(chrome.runtime.lastError);
+      resolve(items);
+    });
+  });
+}
+
 async function detectFaces(videoElement, videoInput) {
-    const faceDetection = await faceapi.detectAllFaces(videoElement, new faceapi.TinyFaceDetectorOptions());
-    console.log(faceDetection);
-    if (faceDetection.length > 0) {
-        videoInput.play();
-    }
-    else {
+  try {
+    const { enableValue, rewindValue } = await getStorage(['enableValue','rewindValue']);
+    if (!enableValue) return;
+
+    const detections = await faceapi.detectAllFaces(videoElement, new faceapi.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.4 }));
+    if (detections && detections.length > 0) {
+      missCount = 0;
+      if (videoInput.paused) try { await videoInput.play(); } catch(e) {}
+    } else {
+      missCount++;
+      if (missCount >= MISS_THRESHOLD) {
+        if (!videoInput.paused) {
+          videoInput.currentTime = videoInput.currentTime + Number(rewindValue || 0);
+        }
         videoInput.pause();
+      }
     }
+  } catch (err) { console.error(err); }
 }
 
 function getYouTubeVideo() {
@@ -57,7 +79,7 @@ async function main() {
     console.log(videoElement);
     console.log(videoInput);
     if (videoInput && videoElement) {
-        setInterval(detectFaces, 1000, videoElement, videoInput);
+        setInterval(detectFaces, 500, videoElement, videoInput);
     }
 }
 

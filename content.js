@@ -1,5 +1,7 @@
 let missCount = 0;
 const MISS_THRESHOLD = 2;
+let botPause = false;
+let userOverride = false;
 
 async function loadModels() {
   const MODEL_URL = chrome.runtime.getURL('models');
@@ -40,19 +42,31 @@ function getStorage(keys) {
 async function detectFaces(videoElement, videoInput) {
   try {
     const { enableValue, rewindValue } = await getStorage(['enableValue','rewindValue']);
-    if (!enableValue) return;
+    if (!enableValue || userOverride) return;
 
     const detections = await faceapi.detectAllFaces(videoElement, new faceapi.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.4 }));
     if (detections && detections.length > 0) {
       missCount = 0;
-      if (videoInput.paused) try { await videoInput.play(); } catch(e) {}
+      if (videoInput.paused) {
+        botPause = true;
+        await Promise.all([
+          videoInput.play(),
+          onceEvent(videoInput, 'play')
+        ]);
+        botPause = false;
+      }
     } else {
       missCount++;
       if (missCount >= MISS_THRESHOLD) {
         if (!videoInput.paused) {
           videoInput.currentTime = videoInput.currentTime + Number(rewindValue || 0);
         }
-        videoInput.pause();
+        botPause = true;
+        await Promise.all([
+          videoInput.pause(),
+          onceEvent(videoInput, 'pause')
+        ]);
+        botPause = false;
       }
     }
   } catch (err) { console.error(err); }
@@ -72,12 +86,30 @@ function getYouTubeVideo() {
     });
 }
 
+function onceEvent(target, eventName) {
+  return new Promise(resolve => {
+    const handler = (ev) => {
+      resolve(ev);
+      target.removeEventListener(eventName, handler);
+    };
+    target.addEventListener(eventName, handler);
+  });
+}
+
 async function main() {
     loadModels();
     const videoElement = await getVideoMedia();
     const videoInput = await getYouTubeVideo();
     console.log(videoElement);
     console.log(videoInput);
+    ["pause", "play"].forEach(function(e) {
+      videoInput.addEventListener(e, () => {
+        if (!botPause) {
+          if (e == 'pause') userOverride = true; else userOverride = false;
+        }
+      });
+    });
+
     if (videoInput && videoElement) {
         setInterval(detectFaces, 500, videoElement, videoInput);
     }

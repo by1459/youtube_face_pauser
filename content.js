@@ -2,6 +2,9 @@ let missCount = 0;
 const MISS_THRESHOLD = 2;
 let botPause = false;
 let userOverride = false;
+let _intervalId = null;
+let _videoElement = null; 
+let _videoInput = null;
 
 async function loadModels() {
   const MODEL_URL = chrome.runtime.getURL('models');
@@ -41,10 +44,9 @@ function getStorage(keys) {
 
 async function detectFaces(videoElement, videoInput) {
   try {
-    const { enableValue, rewindValue } = await getStorage(['enableValue','rewindValue']);
-    if (!enableValue || userOverride) return;
-
+    const { rewindValue } = await getStorage(['rewindValue']);
     const detections = await faceapi.detectAllFaces(videoElement, new faceapi.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.4 }));
+    if (userOverride) return;
     if (detections && detections.length > 0) {
       missCount = 0;
       if (videoInput.paused) {
@@ -97,22 +99,123 @@ function onceEvent(target, eventName) {
 }
 
 async function main() {
-    loadModels();
-    const videoElement = await getVideoMedia();
-    const videoInput = await getYouTubeVideo();
-    console.log(videoElement);
-    console.log(videoInput);
-    ["pause", "play"].forEach(function(e) {
-      videoInput.addEventListener(e, () => {
-        if (!botPause) {
-          if (e == 'pause') userOverride = true; else userOverride = false;
-        }
-      });
-    });
+    // Check whether the feature is enabled in storage before starting
+    try {
+      const { enableValue } = await getStorage(['enableValue']);
+      if (!enableValue) return; // feature disabled, do nothing
+    } catch (e) {
+      // if storage read fails, proceed conservatively and don't start
+      console.error('Failed to read enableValue from storage', e);
+      return;
+    }
+    _videoElement = await getVideoMedia();
+    _videoInput = await getYouTubeVideo();
+    console.log(_videoElement);
+    console.log(_videoInput);
 
-    if (videoInput && videoElement) {
-        setInterval(detectFaces, 500, videoElement, videoInput);
+    if (_videoInput) {
+      ["pause", "play"].forEach(function(e) {
+        _videoInput.addEventListener(e, () => {
+          if (!botPause) {
+            if (e == 'pause') userOverride = true; else userOverride = false;
+          }
+        });
+      });
+    }
+
+    if (_videoInput && _videoElement) {
+      if (_intervalId) clearInterval(_intervalId);
+      _intervalId = setInterval(detectFaces, 500, _videoElement, _videoInput);
     }
 }
 
-main();
+function stop() {
+  if (_intervalId) {
+    clearInterval(_intervalId);
+    _intervalId = null;
+  }
+  // remove hidden webcam element
+  if (_videoElement && _videoElement.parentNode) {
+    try { _videoElement.srcObject && _videoElement.srcObject.getTracks().forEach(t => t.stop()); } catch(e){}
+    _videoElement.parentNode.removeChild(_videoElement);
+    _videoElement = null;
+  }
+  _videoInput = null;
+}
+
+// Helper to check if current location is a video watch page
+function isWatchPage(url) {
+  try {
+    const u = new URL(url, location.origin);
+    return u.pathname === '/watch' && u.searchParams.has('v');
+  } catch (e) { return false; }
+}
+
+// React to SPA navigation on YouTube (history pushState/replaceState and popstate)
+function setupNavigationListener() {
+  const _wrap = (type) => {
+    const original = history[type];
+    return function() {
+      const rv = original.apply(this, arguments);
+      window.dispatchEvent(new Event('yt-navigate'));
+      return rv;
+    };
+  };
+  history.pushState = _wrap('pushState');
+
+  // react when navigation happens
+  window.addEventListener('yt-navigate', async () => {
+    // small delay to let YouTube update DOM
+    setTimeout(async () => {
+      if (isWatchPage(location.href)) {
+        // start or re-start
+        if (!_intervalId) await main();
+      } else {
+        // left watch page
+        stop();
+      }
+    }, 500);
+  });
+}
+
+// Load models once
+// Initialize: listen for SPA navigation and storage changes
+setupNavigationListener();
+
+// Helper to start or stop based on enableValue
+async function initFromStorage() {
+  try {
+    const { enableValue } = await getStorage(['enableValue']);
+    if (enableValue) {
+      // load models and start if on a watch page
+      loadModels();
+      if (isWatchPage(location.href)) await main();
+    } else {
+      // ensure everything is stopped
+      stop();
+    }
+  } catch (e) {
+    console.error('initFromStorage error', e);
+  }
+
+  // watch for runtime changes to enableValue
+  try {
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area !== 'sync') return;
+      if (!changes.hasOwnProperty('enableValue')) return;
+      const newVal = changes.enableValue.newValue;
+      if (newVal) {
+        // enabled -> load models and start if on video page
+        loadModels();
+        if (isWatchPage(location.href)) main();
+      } else {
+        // disabled -> stop everything
+        stop();
+      }
+    });
+  } catch (e) {
+    console.error('Failed to attach storage.onChanged listener', e);
+  }
+}
+
+initFromStorage();
